@@ -1,0 +1,69 @@
+services:
+  frontend:
+    build: .
+    container_name: thetherapist-frontend
+    ports:
+      - "5180:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: thetherapist-backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://therapist:therapist@db:5432/thetherapist
+      JWT_SECRET: change-this-secret-in-production
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: thetherapist-db
+    environment:
+      POSTGRES_USER: therapist
+      POSTGRES_PASSWORD: therapist
+      POSTGRES_DB: thetherapist
+    ports:
+      - "5432:5432"
+    volumes:
+      - therapist_db:/var/lib/postgresql/data
+      - ./supabase/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U therapist -d thetherapist"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["monitoring"]
+    ports: ["9090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["monitoring"]
+    ports: ["3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - therapist_grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+  loki:
+    image: grafana/loki:latest
+    profiles: ["monitoring"]
+    ports: ["3100:3100"]
+
+volumes:
+  therapist_db:
+  therapist_grafana:
